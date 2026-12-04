@@ -130,4 +130,4 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## License
 
-The source file declares the MIT SPDX identifier. Add a repository-level LICENSE file to make the reuse terms clear.
+Released under the [MIT License](LICENSE).
