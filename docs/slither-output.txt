@@ -1,3 +1,6 @@
+'forge clean' running (wd: B:\CBT\Sydney Invorious Web3\Solidity-Security-Lab\solidity-security-lab)
+'forge config --json' running
+'forge build --build-info --deny never --skip ./test/** ./script/** --force' running (wd: B:\CBT\Sydney Invorious Web3\Solidity-Security-Lab\solidity-security-lab)
 INFO:Detectors:
 Detector: reentrancy-eth
 Reentrancy in CrossFunctionVulnerable.withdraw() (src/CrossFunctionReentrancy.sol#55-61):
@@ -63,6 +66,17 @@ Contract locking ether found:
 	But does not have a function to withdraw the ether
 Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#contracts-that-lock-ether
 INFO:Detectors:
+Detector: missing-zero-check
+SignatureReplayVulnerable.constructor(address).signer_ (src/SignatureReplay.sol#19) lacks a zero-check on :
+		- signer = signer_ (src/SignatureReplay.sol#20)
+SignatureReplayVulnerable.claim(address,uint256,uint8,bytes32,bytes32).to (src/SignatureReplay.sol#23) lacks a zero-check on :
+		- (ok,None) = to.call{value: amount}() (src/SignatureReplay.sol#30)
+SignatureReplaySafer.constructor(address).signer_ (src/SignatureReplay.sol#61) lacks a zero-check on :
+		- signer = signer_ (src/SignatureReplay.sol#62)
+SignatureReplaySafer.claim(address,uint256,uint256,uint8,bytes32,bytes32).to (src/SignatureReplay.sol#82) lacks a zero-check on :
+		- (ok,None) = to.call{value: amount}() (src/SignatureReplay.sol#96)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#missing-zero-address-validation
+INFO:Detectors:
 Detector: reentrancy-events
 Reentrancy in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
 	External calls:
@@ -76,6 +90,12 @@ Reentrancy in UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.so
 	- Withdrawn(msg.sender,amount) (src/UnsafeExamples.sol#57)
 Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#reentrancy-vulnerabilities-4
 INFO:Detectors:
+Detector: timestamp
+SignatureReplaySafer.claim(address,uint256,uint256,uint8,bytes32,bytes32) (src/SignatureReplay.sol#82-98) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp > deadline (src/SignatureReplay.sol#84)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#block-timestamp
+INFO:Detectors:
 Detector: low-level-calls
 Low level call in CrossFunctionVulnerable.withdraw() (src/CrossFunctionReentrancy.sol#55-61):
 	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#57)
@@ -83,6 +103,10 @@ Low level call in CrossFunctionSafer.withdraw() (src/CrossFunctionReentrancy.sol
 	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#103)
 Low level call in ShareVaultBase._send(address,uint256) (src/ReadOnlyReentrancy.sol#66-69):
 	- (ok,None) = to.call{value: amount}() (src/ReadOnlyReentrancy.sol#67)
+Low level call in SignatureReplayVulnerable.claim(address,uint256,uint8,bytes32,bytes32) (src/SignatureReplay.sol#23-32):
+	- (ok,None) = to.call{value: amount}() (src/SignatureReplay.sol#30)
+Low level call in SignatureReplaySafer.claim(address,uint256,uint256,uint8,bytes32,bytes32) (src/SignatureReplay.sol#82-98):
+	- (ok,None) = to.call{value: amount}() (src/SignatureReplay.sol#96)
 Low level call in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
 	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#25)
 Low level call in UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.sol#52-58):
@@ -92,4 +116,4 @@ Low level call in GuardedWithdraw.withdraw() (src/UnsafeExamples.sol#104-110):
 Low level call in SaferWithdraw.withdraw() (src/UnsafeExamples.sol#133-145):
 	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#143)
 Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#low-level-calls
-INFO:Slither:. analyzed (11 contracts with 102 detectors), 18 result(s) found
+INFO:Slither:. analyzed (13 contracts with 102 detectors), 25 result(s) found
