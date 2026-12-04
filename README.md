@@ -191,7 +191,7 @@ Every push and pull request runs `forge fmt --check`, `forge build` and `forge t
 
 ## Static analysis
 
-[docs/slither.md](docs/slither.md) records a Slither 0.11.6 run over `src/` and reviews all 25 findings. Slither flags every intentionally vulnerable reentrancy contract and raises no reentrancy finding for `SaferWithdraw`, `CrossFunctionSafer` or `ReadOnlySaferVault`. It also reports a false positive on `GuardedWithdraw`, because it doesn't recognize a hand-written transient-storage lock. It misses the signature replay bug entirely, because it has no detector for reused signatures.
+[docs/slither.md](docs/slither.md) records a Slither 0.11.6 run over `src/` and reviews all 33 findings. Slither flags every intentionally vulnerable reentrancy contract and raises no reentrancy finding for `SaferWithdraw`, `CrossFunctionSafer` or `ReadOnlySaferVault`. It also reports a false positive on `GuardedWithdraw`, because it doesn't recognize a hand-written transient-storage lock. It misses the signature replay bug entirely, because it has no detector for reused signatures. It catches the `tx.origin` check in `TreasuryVulnerable`, but not its re-callable `initialize()`.
 
 ## Scope and limitations
 
