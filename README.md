@@ -2,7 +2,9 @@
 
 A small Foundry-based learning repository demonstrating a classic Solidity withdrawal reentrancy vulnerability and a basic mitigation using the checks-effects-interactions (CEI) pattern.
 
-The repository contains two withdrawal contracts in `src/UnsafeExamples.sol` and a local reentrancy attacker plus Foundry tests in `test/Reentrancy.t.sol`.
+[![test](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml/badge.svg)](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml)
+
+The repository contains three withdrawal contracts in `src/UnsafeExamples.sol`, a local reentrancy attacker plus unit and fuzz tests in `test/Reentrancy.t.sol`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
 
 > **Local education only.** Do not deploy these examples or send real funds to them. This repository is not an audit, security tool, or production-ready vault.
 
@@ -20,9 +22,15 @@ The repository contains two withdrawal contracts in `src/UnsafeExamples.sol` and
 
 This is an intentionally vulnerable teaching example. Its `withdraw()` function sends ETH to the caller before clearing the caller's recorded credit. A recipient contract can re-enter while that credit is still available.
 
+### `UnsafeWithdrawCheckedSubtraction`
+
+This has the same late state update, but it writes `credit[msg.sender] -= amount` instead of `credit[msg.sender] = 0`. That one-line difference changes the outcome under Solidity 0.8 checked arithmetic. See [Why `= 0` matters](#why--0-matters).
+
 ### `SaferWithdraw`
 
-This example checks that the caller has a positive credit, clears the credit, and only then makes the external call. If the transfer fails, the transaction reverts, including the state update.
+This example checks that the caller has a positive credit, clears the credit, emits `Withdrawn`, and only then makes the external call. If the transfer fails, the transaction reverts with `SendFailed()`, and the credit reset is undone with it.
+
+It has no `receive()` function, so plain ETH transfers are rejected. ETH can only enter through `deposit()`, so every wei the contract holds is owed to a depositor. The invariant tests check exactly that.
 
 This demonstrates CEI for this simple withdrawal path. It is not a complete security guarantee; real contracts need broader threat modeling, testing, and review. A reentrancy guard may also be appropriate depending on the full contract design and its external-call paths.
 
@@ -37,21 +45,31 @@ The tests demonstrate the intended contrast:
 
 These are controlled local test scenarios, not instructions to attack a live contract.
 
+### Why `= 0` matters
+
+The drain of `UnsafeWithdraw` depends on how the credit is cleared. The attack nests six withdrawals, each paying 1 ETH. As the calls unwind, every frame runs the late state update:
+
+- **`credit = 0`** (`UnsafeWithdraw`): writing zero never fails, so every frame succeeds and all six payouts stand. The target is drained.
+- **`credit -= amount`** (`UnsafeWithdrawCheckedSubtraction`): the innermost frame takes the credit from 1 to 0, and the next frame tries to subtract 1 from 0. Solidity 0.8 reverts on underflow, which undoes that frame and every payout nested inside it. Frames alternate between succeeding and reverting on the way out. With six nested payouts the outermost frame reverts, so the whole attack fails and nothing is stolen.
+
+The second version is **still buggy**. It's protected by an accident of arithmetic, not by design: code compiled before 0.8, code inside an `unchecked` block, or accounting that never subtracts would be drainable again. The real fix is the ordering in `SaferWithdraw`.
+
 ## Requirements
 
 - [Foundry](https://book.getfoundry.sh/) (Forge)
 - Solidity 0.8.24, configured in `foundry.toml`
-
-The test file uses the standard Foundry cheatcode address directly and does not require importing `forge-std`.
+- [forge-std](https://github.com/foundry-rs/forge-std), included as a git submodule in `lib/`
 
 ## Setup
 
-Clone the repository:
+Clone the repository with its submodule:
 
 ```bash
-git clone https://github.com/cbt0116/solidity-security-lab.git
+git clone --recurse-submodules https://github.com/cbt0116/solidity-security-lab.git
 cd solidity-security-lab
 ```
+
+If you've already cloned it without submodules, run `git submodule update --init --recursive`.
 
 Build the contracts and tests:
 
@@ -69,12 +87,22 @@ forge test -vv
 
 | Test | What it checks |
 |---|---|
-| `testUnsafeWithdrawCanBeDrainedByReentrancy` | The malicious receiver repeatedly withdraws from the intentionally vulnerable contract |
+| `testUnsafeWithdrawCanBeDrainedByReentrancy` | The malicious receiver drains the intentionally vulnerable contract with six nested withdrawals |
+| `testCheckedSubtractionAccidentallyStopsTheDrain` | With `-= amount`, checked arithmetic makes the same attack revert, and the victim keeps its funds |
 | `testSaferWithdrawBlocksReentrancy` | CEI prevents the receiver from withdrawing the same credit again |
-| `testSaferWithdrawReturnsDepositedEther` | A normal deposit and withdrawal update balances as expected |
-| `testSaferWithdrawRejectsEmptyCredit` | A caller with no credit cannot withdraw |
+| `testSaferWithdrawReturnsDepositedEther` | A normal deposit and withdrawal pays out correctly and emits `Withdrawn` |
+| `testSaferWithdrawRejectsEmptyCredit` | A caller with no credit gets `NothingToWithdraw()` |
+| `testSaferWithdrawRejectsSecondWithdrawal` | Withdrawing twice fails the second time with `NothingToWithdraw()` |
+| `testSendFailureRevertsAndKeepsCredit` | If the recipient rejects ETH, the call reverts with `SendFailed()` and the credit is kept |
+| `testDirectEtherTransferIsRejected` | Plain ETH sent to the contract is rejected instead of becoming stuck and uncredited |
+| `testWithdrawDoesNotTouchOtherUsers` | One user's withdrawal leaves another user's credit unchanged |
+| `testFuzzDepositThenWithdrawRoundTrips` | Fuzz test: for any amount, the user gets back exactly what they deposited |
+| `invariant_balanceEqualsTotalCredit` | Invariant test: across random deposits and withdrawals from three users, the contract's balance always equals the total it owes |
+| `invariant_creditsSumToTotal` | Invariant test: the per-user credits always add up to the tracked total |
 
-The tests use Foundry's local `vm.deal` cheatcode to fund the test contract. No live network or real funds are involved.
+The tests use Foundry cheatcodes such as `vm.deal` and `vm.prank` to fund and impersonate accounts locally. No live network or real funds are involved.
+
+Every push and pull request runs `forge fmt --check`, `forge build` and `forge test` on GitHub Actions.
 
 ## Scope and limitations
 
@@ -83,7 +111,8 @@ The examples are deliberately minimal:
 - They account only for ETH deposits and withdrawals.
 - They do not include ownership, access control, pausing, or emergency recovery.
 - `SaferWithdraw` uses CEI but does not include a dedicated reentrancy-guard modifier.
-- The tests cover the specific withdrawal scenario shown here; they are not comprehensive fuzz, invariant, or formal verification.
+- The fuzz and invariant tests cover this one withdrawal contract. They are not formal verification, and the invariant assumes no ETH is forced in through `selfdestruct` or block rewards.
+- Checks-effects-interactions protects this single function. Cross-function and read-only reentrancy aren't demonstrated, because the contract has no second function that reads the same state.
 - The repository does not include a static-analysis report or independent security review.
 - Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, signature replay, and denial of service are future learning topics, not implemented examples.
 
@@ -93,7 +122,8 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## Roadmap
 
-- Add fuzz and invariant tests for withdrawal accounting
+- Add a reentrancy-guard variant using transient storage (EIP-1153) and compare gas
+- Add a cross-function reentrancy example
 - Add separate, clearly labeled examples for access-control and signature-replay mistakes
 - Explore oracle freshness and manipulation risks in isolated examples
 - Add static-analysis output and document tool versions and findings
