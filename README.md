@@ -4,7 +4,7 @@ A small Foundry-based learning repository demonstrating a classic Solidity withd
 
 [![test](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml/badge.svg)](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml)
 
-The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, a read-only reentrancy example in `src/ReadOnlyReentrancy.sol`, local attacker contracts with unit and fuzz tests in `test/`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
+The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, a read-only reentrancy example in `src/ReadOnlyReentrancy.sol`, a signature replay example in `src/SignatureReplay.sol`, local attacker contracts with unit and fuzz tests in `test/`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
 
 > **Local education only.** Do not deploy these examples or send real funds to them. This repository is not an audit, security tool, or production-ready vault.
 
@@ -85,7 +85,19 @@ The lesson: a lock protects the functions it's on. Correct ordering protects the
 
 This is the pattern behind real exploits that read Curve pool prices during an ETH payout.
 
-## Requirements
+## Signature replay
+
+`src/SignatureReplay.sol` has two vaults that pay out ETH to anyone holding a voucher signed by a trusted `signer`. Signing off-chain saves the signer a transaction per payment, but a signature is just bytes: anyone who sees one can submit it again.
+
+- **`SignatureReplayVulnerable`** signs only `(to, amount)`. It never records that a voucher was used, so one 1 ETH voucher can be claimed five times to drain a 5 ETH vault. The signature also says nothing about which contract or chain it's for, so it works on every other deployment that trusts the same signer.
+- **`SignatureReplaySafer`** signs EIP-712 typed data and closes each gap:
+  - A **per-recipient nonce** is part of the signed data and goes up on every claim, so each voucher works exactly once.
+  - A **deadline** makes an unused voucher expire.
+  - The **domain separator** includes the contract's address and `block.chainid`, so a voucher for one deployment, or for the same address on another chain, doesn't verify.
+  - It rejects **high-s signatures**. For every valid signature `(v, r, s)` there is a twin `(v', r, n - s)` that recovers the same signer. This contract's nonce already stops that twin from being replayed, but code that marks used signatures by their hash would accept it as a new one. It also rejects a recovered zero address, which `ecrecover` returns for garbage input.
+  - The nonce is bumped before the ETH is sent (CEI).
+
+In production, OpenZeppelin's `ECDSA` and `EIP712` libraries handle the malleability and domain details.
 
 ## Requirements
 
@@ -141,6 +153,14 @@ forge test -vv
 | `testSaferVaultRoundTrip` | A normal deposit and withdrawal through the share vault |
 | `testSaferVaultRejectsOverWithdraw` | Withdrawing more shares than you own fails with `InsufficientShares()` |
 | `testExchangeRejectsWrongPayment` | The exchange refuses a payment that doesn't match the share price |
+| `testVoucherCanBeReplayedToDrain` | One signed 1 ETH voucher is claimed five times and drains the vault |
+| `testVoucherReplaysOnAnotherDeployment` | A voucher meant for one deployment also pays out on a second one with the same signer |
+| `testSaferClaimPaysOnce` | A valid voucher pays once; resubmitting it fails with `InvalidSignature()` |
+| `testSaferRejectsVoucherForAnotherDeployment` | A voucher signed for one deployment fails on another |
+| `testSaferRejectsVoucherFromAnotherChain` | The same voucher fails after the chain ID changes |
+| `testSaferRejectsExpiredVoucher` | A voucher used after its deadline fails with `Expired()` |
+| `testSaferRejectsMalleableSignature` | The high-s twin of a valid signature recovers the signer but is still rejected |
+| `testSaferRejectsTamperedAmount` | Changing the amount in a valid voucher makes it fail |
 | `testFuzzDepositThenWithdrawRoundTrips` | Fuzz test: for any amount, the user gets back exactly what they deposited |
 | `invariant_balanceEqualsTotalCredit` | Invariant test: across random deposits and withdrawals from three users, the contract's balance always equals the total it owes |
 | `invariant_creditsSumToTotal` | Invariant test: the per-user credits always add up to the tracked total |
@@ -162,7 +182,7 @@ The examples are deliberately minimal:
 - `SaferWithdraw` uses CEI but does not include a dedicated reentrancy-guard modifier.
 - The fuzz and invariant tests cover this one withdrawal contract. They are not formal verification, and the invariant assumes no ETH is forced in through `selfdestruct` or block rewards.
 - The repository includes one [Slither](docs/slither.md) run with each finding reviewed, but no independent security review.
-- Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, signature replay, and denial of service are future learning topics, not implemented examples.
+- Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, and denial of service are future learning topics, not implemented examples.
 
 ## Responsible use
 
@@ -170,7 +190,7 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## Roadmap
 
-- Add separate, clearly labeled examples for access-control and signature-replay mistakes
+- Add a separate, clearly labeled example for access-control mistakes
 - Explore oracle freshness and manipulation risks in isolated examples
 
 ## License
