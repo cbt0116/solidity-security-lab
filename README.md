@@ -4,7 +4,7 @@ A small Foundry-based learning repository demonstrating a classic Solidity withd
 
 [![test](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml/badge.svg)](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml)
 
-The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a local reentrancy attacker plus unit and fuzz tests in `test/Reentrancy.t.sol`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
+The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, local attacker contracts with unit and fuzz tests in `test/Reentrancy.t.sol` and `test/CrossFunctionReentrancy.t.sol`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
 
 > **Local education only.** Do not deploy these examples or send real funds to them. This repository is not an audit, security tool, or production-ready vault.
 
@@ -64,6 +64,15 @@ The drain of `UnsafeWithdraw` depends on how the credit is cleared. The attack n
 
 The second version is **still buggy**. It's protected by an accident of arithmetic, not by design: code compiled before 0.8, code inside an `unchecked` block, or accounting that never subtracts would be drainable again. The real fix is the ordering in `SaferWithdraw`.
 
+## Cross-function reentrancy
+
+`src/CrossFunctionReentrancy.sol` shows why a lock on one function is not enough. Both contracts there have `deposit()`, `withdraw()` and a `transfer(to, amount)` function that moves credit between accounts.
+
+- **`CrossFunctionVulnerable`**: `withdraw()` has a `nonReentrant` lock but still pays out before zeroing the credit, and `transfer()` has no lock. During the payout, the attacker re-enters through `transfer()` instead of `withdraw()`, so the lock never triggers. The attacker moves its not-yet-cleared 1 ETH credit to an accomplice, and then `withdraw()` zeroes the attacker's (now empty) credit. The accomplice withdraws 1 ETH too: one deposit, paid out twice, with the extra ETH taken from other depositors.
+- **`CrossFunctionSafer`**: `withdraw()` zeroes the credit before paying out. During the payout every function sees the updated balance, so `transfer()` fails with `InsufficientCredit()`, with no lock needed. Putting every function that changes state behind one shared lock would also work.
+
+The lesson: a lock protects the functions it's on. Correct ordering protects the state itself, from any function.
+
 ## Requirements
 
 - [Foundry](https://book.getfoundry.sh/) (Forge)
@@ -109,6 +118,10 @@ forge test -vv
 | `testSendFailureRevertsAndKeepsCredit` | If the recipient rejects ETH, the call reverts with `SendFailed()` and the credit is kept |
 | `testDirectEtherTransferIsRejected` | Plain ETH sent to the contract is rejected instead of becoming stuck and uncredited |
 | `testWithdrawDoesNotTouchOtherUsers` | One user's withdrawal leaves another user's credit unchanged |
+| `testLockOnWithdrawOnlyStillAllowsDoubleSpend` | Re-entering through the unlocked `transfer()` lets one 1 ETH deposit be withdrawn twice |
+| `testChecksEffectsInteractionsBlocksCrossFunctionReentrancy` | With correct ordering, the same attack's `transfer()` fails and the victim keeps all 5 ETH |
+| `testSaferTransferMovesCredit` | A normal `transfer()` moves credit between accounts |
+| `testSaferTransferRejectsInsufficientCredit` | Transferring more than you have fails with `InsufficientCredit()` |
 | `testFuzzDepositThenWithdrawRoundTrips` | Fuzz test: for any amount, the user gets back exactly what they deposited |
 | `invariant_balanceEqualsTotalCredit` | Invariant test: across random deposits and withdrawals from three users, the contract's balance always equals the total it owes |
 | `invariant_creditsSumToTotal` | Invariant test: the per-user credits always add up to the tracked total |
@@ -125,7 +138,7 @@ The examples are deliberately minimal:
 - They do not include ownership, access control, pausing, or emergency recovery.
 - `SaferWithdraw` uses CEI but does not include a dedicated reentrancy-guard modifier.
 - The fuzz and invariant tests cover this one withdrawal contract. They are not formal verification, and the invariant assumes no ETH is forced in through `selfdestruct` or block rewards.
-- Checks-effects-interactions protects this single function. Cross-function and read-only reentrancy aren't demonstrated, because the contract has no second function that reads the same state.
+- Read-only reentrancy (a view function returning stale values to another protocol during a call) is not demonstrated.
 - The repository does not include a static-analysis report or independent security review.
 - Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, signature replay, and denial of service are future learning topics, not implemented examples.
 
@@ -135,7 +148,7 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## Roadmap
 
-- Add a cross-function reentrancy example
+- Add a read-only reentrancy example
 - Add separate, clearly labeled examples for access-control and signature-replay mistakes
 - Explore oracle freshness and manipulation risks in isolated examples
 - Add static-analysis output and document tool versions and findings
