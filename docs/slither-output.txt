@@ -9,6 +9,15 @@ Reentrancy in CrossFunctionVulnerable.withdraw() (src/CrossFunctionReentrancy.so
 	- CrossFunctionVulnerable.credit (src/CrossFunctionReentrancy.sol#23)
 	- CrossFunctionVulnerable.deposit() (src/CrossFunctionReentrancy.sol#41-44)
 	- CrossFunctionVulnerable.transfer(address,uint256) (src/CrossFunctionReentrancy.sol#48-53)
+Reentrancy in ReadOnlyVulnerableVault.withdraw(uint256) (src/ReadOnlyReentrancy.sol#81-90):
+	External calls:
+	- _send(msg.sender,assets) (src/ReadOnlyReentrancy.sol#86)
+		- (ok,None) = to.call{value: amount}() (src/ReadOnlyReentrancy.sol#67)
+	State variables written after the call(s):
+	- totalShares -= amount (src/ReadOnlyReentrancy.sol#87)
+	ShareVaultBase.totalShares (src/ReadOnlyReentrancy.sol#24) can be used in cross function reentrancies:
+	- ShareVaultBase.pricePerShare() (src/ReadOnlyReentrancy.sol#52-55)
+	- ShareVaultBase.totalShares (src/ReadOnlyReentrancy.sol#24)
 Reentrancy in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
 	External calls:
 	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#25)
@@ -42,6 +51,18 @@ CrossFunctionVulnerable (src/CrossFunctionReentrancy.sol#12-62) has incorrect ER
 CrossFunctionSafer (src/CrossFunctionReentrancy.sol#70-106) has incorrect ERC20 function interface:CrossFunctionSafer.transfer(address,uint256) (src/CrossFunctionReentrancy.sol#86-91)
 Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#incorrect-erc20-interface
 INFO:Detectors:
+Detector: incorrect-equality
+ShareVaultBase.pricePerShare() (src/ReadOnlyReentrancy.sol#52-55) uses a dangerous strict equality:
+	- totalShares == 0 (src/ReadOnlyReentrancy.sol#53)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#dangerous-strict-equalities
+INFO:Detectors:
+Detector: locked-ether
+Contract locking ether found:
+	Contract ShareExchange (src/ReadOnlyReentrancy.sol#116-131) has payable functions:
+	 - ShareExchange.buyShares(uint256) (src/ReadOnlyReentrancy.sol#126-130)
+	But does not have a function to withdraw the ether
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#contracts-that-lock-ether
+INFO:Detectors:
 Detector: reentrancy-events
 Reentrancy in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
 	External calls:
@@ -60,6 +81,8 @@ Low level call in CrossFunctionVulnerable.withdraw() (src/CrossFunctionReentranc
 	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#57)
 Low level call in CrossFunctionSafer.withdraw() (src/CrossFunctionReentrancy.sol#93-105):
 	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#103)
+Low level call in ShareVaultBase._send(address,uint256) (src/ReadOnlyReentrancy.sol#66-69):
+	- (ok,None) = to.call{value: amount}() (src/ReadOnlyReentrancy.sol#67)
 Low level call in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
 	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#25)
 Low level call in UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.sol#52-58):
@@ -69,4 +92,4 @@ Low level call in GuardedWithdraw.withdraw() (src/UnsafeExamples.sol#104-110):
 Low level call in SaferWithdraw.withdraw() (src/UnsafeExamples.sol#133-145):
 	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#143)
 Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#low-level-calls
-INFO:Slither:. analyzed (6 contracts with 102 detectors), 14 result(s) found
+INFO:Slither:. analyzed (11 contracts with 102 detectors), 18 result(s) found

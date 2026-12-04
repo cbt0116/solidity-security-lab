@@ -14,28 +14,31 @@
 slither . --filter-paths "lib/|test/" --exclude-dependencies
 ```
 
-`--filter-paths` leaves out forge-std and the test contracts, so only `src/` is analyzed. Slither ran 102 detectors on 6 contracts and reported 14 results.
+`--filter-paths` leaves out forge-std and the test contracts, so only `src/` is analyzed. Slither ran 102 detectors on 11 contracts and reported 18 results.
 
 ## Summary
 
 | Detector | Severity | Results | Verdict |
 |---|---|---|---|
-| `reentrancy-eth` | High | 4 | 3 intended, 1 false positive |
+| `reentrancy-eth` | High | 5 | 4 intended, 1 false positive |
 | `erc20-interface` | Medium | 2 | False positive |
+| `incorrect-equality` | Medium | 1 | False positive |
+| `locked-ether` | Medium | 1 | Real, accepted for the demo |
 | `reentrancy-events` | Low | 2 | Intended |
-| `low-level-calls` | Informational | 6 | Accepted |
+| `low-level-calls` | Informational | 7 | Accepted |
 
-**Not reported:** Slither raised no reentrancy finding for `SaferWithdraw` or `CrossFunctionSafer`. Both clear the credit before the external call, and the analyzer agrees with the tests that they are not vulnerable.
+**Not reported:** Slither raised no reentrancy finding for `SaferWithdraw`, `CrossFunctionSafer` or `ReadOnlySaferVault`. All three finish their state updates before the external call, and the analyzer agrees with the tests that they are not vulnerable.
 
 ## Findings
 
-### `reentrancy-eth`: ETH sent before state is updated (High, 4 results)
+### `reentrancy-eth`: ETH sent before state is updated (High, 5 results)
 
 | Contract | Verdict |
 |---|---|
 | `UnsafeWithdraw.withdraw()` | **Intended.** This is the vulnerability the repo demonstrates. `testUnsafeWithdrawCanBeDrainedByReentrancy` exploits it. |
 | `UnsafeWithdrawCheckedSubtraction.withdraw()` | **Intended.** The ordering bug is still there; checked arithmetic only stops this particular attack by accident. Slither is right to flag it. |
 | `CrossFunctionVulnerable.withdraw()` | **Intended.** Slither names `transfer(address,uint256)` as a function that can be used in a cross-function reentrancy, which is exactly the attack in `testLockOnWithdrawOnlyStillAllowsDoubleSpend`. The lock on `withdraw()` doesn't hide it. |
+| `ReadOnlyVulnerableVault.withdraw(uint256)` | **Intended.** `totalShares` is reduced after the payout, and Slither lists `pricePerShare()` as a function that reads it, which is the read-only reentrancy that `testStalePriceLetsAttackerBuyHalfPrice` exploits. Slither has no detector specifically for read-only reentrancy; it catches this one because the late write and the view that reads it are in the same contract. It can't see that the real victim is a different protocol, `ShareExchange`. |
 | `GuardedWithdraw.withdraw()` | **False positive.** The function is protected by a `nonReentrant` lock in transient storage, and `testGuardBlocksReentrancyDespiteLateUpdate` shows the drain fails. Slither doesn't recognize a hand-written `tload`/`tstore` lock, so it judges the function by its call order alone. In a real codebase you'd either fix the ordering (which removes the finding and is better anyway) or suppress it with a `// slither-disable-next-line reentrancy-eth` comment that explains why. |
 
 ### `erc20-interface`: incorrect ERC-20 interface (Medium, 2 results)
@@ -44,15 +47,23 @@ slither . --filter-paths "lib/|test/" --exclude-dependencies
 
 The finding still points at a real risk: a wallet or integration that sees `transfer(address,uint256)` may treat the contract as a token. Renaming the function to `transferCredit` would remove the ambiguity. The name was kept here so the example matches the textbook form of the attack.
 
+### `incorrect-equality`: dangerous strict equality (Medium, 1 result)
+
+**False positive.** `pricePerShare()` checks `totalShares == 0`. This detector warns about `==` comparisons on values an attacker can push to an exact number, most often `address(this).balance`, which anyone can change by forcing ETH in. `totalShares` only changes through `deposit()` and `withdraw()`, and the check exists only to avoid dividing by zero, so `==` is correct here.
+
+### `locked-ether`: contract can receive ETH but never send it (Medium, 1 result)
+
+**Real, accepted for the demo.** `ShareExchange.buyShares()` is payable, and the exchange has no way to withdraw the ETH it is paid. In these tests the exchange's ETH balance is only used to measure its loss. A real exchange would need an owner-only withdrawal function, which would also bring in access control. That's left out to keep the read-only example focused.
+
 ### `reentrancy-events`: event emitted after the external call (Low, 2 results)
 
 **Intended.** `UnsafeWithdraw` and `UnsafeWithdrawCheckedSubtraction` emit `Withdrawn` after paying out. When the call is re-entered, the nested `Withdrawn` events are emitted before the outer ones, so off-chain tools see them in a misleading order. Both contracts are vulnerable on purpose. The safer contracts emit before the call.
 
 `GuardedWithdraw` also emits after the call but this detector didn't flag it. The lock means the event can't be reordered in practice, but this run doesn't show why Slither skipped it, so don't rely on the detector to catch every case.
 
-### `low-level-calls`: use of `call` (Informational, 6 results)
+### `low-level-calls`: use of `call` (Informational, 7 results)
 
-**Accepted.** Every contract sends ETH with `msg.sender.call{value: amount}("")`. This is the recommended way to send ETH: `transfer` and `send` forward only 2,300 gas, which breaks for smart-contract wallets and can break again if gas costs change, as they did in EIP-1884. Each call's return value is checked, and a failure reverts with `SendFailed()`.
+**Accepted.** Every contract sends ETH (the share vaults through a shared `_send` helper) with `msg.sender.call{value: amount}("")`. This is the recommended way to send ETH: `transfer` and `send` forward only 2,300 gas, which breaks for smart-contract wallets and can break again if gas costs change, as they did in EIP-1884. Each call's return value is checked, and a failure reverts with `SendFailed()`.
 
 ## Reproducing
 
