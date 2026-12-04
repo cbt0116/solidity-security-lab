@@ -1,1 +1,4 @@
-[profile.default]\nsrc = "src"\ntest = "test"\nsolc_version = "0.8.24"\n
+[profile.default]
+src = "src"
+test = "test"
+solc_version = "0.8.24"
