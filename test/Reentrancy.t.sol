@@ -2,7 +2,12 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
-import {UnsafeWithdraw, UnsafeWithdrawCheckedSubtraction, SaferWithdraw} from "../src/UnsafeExamples.sol";
+import {
+    UnsafeWithdraw,
+    UnsafeWithdrawCheckedSubtraction,
+    GuardedWithdraw,
+    SaferWithdraw
+} from "../src/UnsafeExamples.sol";
 
 /// @dev Deposits, withdraws, then re-enters `withdraw` from `receive` while the
 ///      target still holds at least one more ether.
@@ -47,6 +52,35 @@ contract RejectingReceiver {
 
     receive() external payable {
         revert("no ETH accepted");
+    }
+}
+
+/// @dev Re-enters once from `receive` and records the revert data, so a test
+///      can check the exact error the guard raised.
+contract GuardProbe {
+    GuardedWithdraw public immutable target;
+    bytes public innerError;
+    bool private entered;
+
+    constructor(GuardedWithdraw target_) {
+        target = target_;
+    }
+
+    function depositTo() external payable {
+        target.deposit{value: msg.value}();
+    }
+
+    function withdrawAndRecordInnerError() external {
+        target.withdraw();
+    }
+
+    receive() external payable {
+        if (entered) return;
+        entered = true;
+        try target.withdraw() {}
+        catch (bytes memory reason) {
+            innerError = reason;
+        }
     }
 }
 
@@ -101,6 +135,48 @@ contract SoliditySecurityLabTest is Test {
         assertEq(address(attacker).balance, 1 ether, "attacker should receive one payout");
         assertEq(target.credit(address(attacker)), 0, "credit should be zero");
         assertTrue(attacker.reentryBlocked(), "reentry attempt was not blocked");
+    }
+
+    // --- GuardedWithdraw ---
+
+    /// @dev The late state update is still there, but the lock makes the nested
+    ///      `withdraw` revert with `Reentrancy()`. The attacker's `receive`
+    ///      ignores that failure, so only the legitimate first payout happens.
+    function testGuardBlocksReentrancyDespiteLateUpdate() public {
+        GuardedWithdraw target = new GuardedWithdraw();
+        target.deposit{value: 5 ether}();
+
+        ReentrantReceiver attacker = new ReentrantReceiver(payable(address(target)));
+        attacker.attack{value: 1 ether}();
+
+        assertEq(address(target).balance, 5 ether, "target funds should remain");
+        assertEq(address(attacker).balance, 1 ether, "attacker should receive one payout");
+        assertEq(target.credit(address(attacker)), 0, "credit should be zero");
+        assertTrue(attacker.reentryBlocked(), "reentry attempt was not blocked");
+    }
+
+    function testGuardRevertsWithReentrancyError() public {
+        GuardedWithdraw target = new GuardedWithdraw();
+        GuardProbe probe = new GuardProbe(target);
+        probe.depositTo{value: 1 ether}();
+
+        probe.withdrawAndRecordInnerError();
+
+        assertEq(probe.innerError(), abi.encodeWithSelector(GuardedWithdraw.Reentrancy.selector));
+    }
+
+    /// @dev The lock is released at the end of each call, so a second
+    ///      withdrawal in the same transaction is allowed.
+    function testGuardUnlocksBetweenCallsInSameTransaction() public {
+        GuardedWithdraw target = new GuardedWithdraw();
+
+        target.deposit{value: 1 ether}();
+        target.withdraw();
+        target.deposit{value: 2 ether}();
+        target.withdraw();
+
+        assertEq(target.credit(address(this)), 0);
+        assertEq(address(target).balance, 0);
     }
 
     // --- SaferWithdraw behaviour ---

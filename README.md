@@ -4,7 +4,7 @@ A small Foundry-based learning repository demonstrating a classic Solidity withd
 
 [![test](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml/badge.svg)](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml)
 
-The repository contains three withdrawal contracts in `src/UnsafeExamples.sol`, a local reentrancy attacker plus unit and fuzz tests in `test/Reentrancy.t.sol`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
+The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a local reentrancy attacker plus unit and fuzz tests in `test/Reentrancy.t.sol`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
 
 > **Local education only.** Do not deploy these examples or send real funds to them. This repository is not an audit, security tool, or production-ready vault.
 
@@ -25,6 +25,16 @@ This is an intentionally vulnerable teaching example. Its `withdraw()` function 
 ### `UnsafeWithdrawCheckedSubtraction`
 
 This has the same late state update, but it writes `credit[msg.sender] -= amount` instead of `credit[msg.sender] = 0`. That one-line difference changes the outcome under Solidity 0.8 checked arithmetic. See [Why `= 0` matters](#why--0-matters).
+
+### `GuardedWithdraw`
+
+This keeps the late state update from `UnsafeWithdraw` on purpose, and adds a `nonReentrant` lock to `withdraw()`. The lock alone is enough to stop the drain: the nested call reverts with `Reentrancy()`.
+
+The lock is held in transient storage (EIP-1153, available since the Cancun upgrade) using `tstore` and `tload`. Transient storage is cleared automatically when the transaction ends, and each access costs about 100 gas, compared with thousands for a lock in regular storage. The modifier still unlocks at the end of each call, so a second call later in the same transaction can enter.
+
+In the gas report, `withdraw` costs 35,468 gas on `GuardedWithdraw` against a median of 35,080 on `SaferWithdraw`, so the lock adds about 400 gas.
+
+The ordering is left wrong only to show what the lock does on its own. Production code should use both: correct ordering protects the function's own logic, and the lock also covers paths the ordering doesn't, such as another function re-entered while state is half-updated. Solidity 0.8.24 prints a warning (2394) for any use of transient storage; the warning text itself notes that a lock cleared at the end of each call is safe.
 
 ### `SaferWithdraw`
 
@@ -57,7 +67,7 @@ The second version is **still buggy**. It's protected by an accident of arithmet
 ## Requirements
 
 - [Foundry](https://book.getfoundry.sh/) (Forge)
-- Solidity 0.8.24, configured in `foundry.toml`
+- Solidity 0.8.24 targeting the Cancun EVM version, both configured in `foundry.toml`
 - [forge-std](https://github.com/foundry-rs/forge-std), included as a git submodule in `lib/`
 
 ## Setup
@@ -89,6 +99,9 @@ forge test -vv
 |---|---|
 | `testUnsafeWithdrawCanBeDrainedByReentrancy` | The malicious receiver drains the intentionally vulnerable contract with six nested withdrawals |
 | `testCheckedSubtractionAccidentallyStopsTheDrain` | With `-= amount`, checked arithmetic makes the same attack revert, and the victim keeps its funds |
+| `testGuardBlocksReentrancyDespiteLateUpdate` | The lock alone stops the drain, even though the credit is still cleared after the external call |
+| `testGuardRevertsWithReentrancyError` | The nested call fails with exactly `Reentrancy()`, not some other error |
+| `testGuardUnlocksBetweenCallsInSameTransaction` | The lock is released after each call, so two withdrawals in one transaction both work |
 | `testSaferWithdrawBlocksReentrancy` | CEI prevents the receiver from withdrawing the same credit again |
 | `testSaferWithdrawReturnsDepositedEther` | A normal deposit and withdrawal pays out correctly and emits `Withdrawn` |
 | `testSaferWithdrawRejectsEmptyCredit` | A caller with no credit gets `NothingToWithdraw()` |
@@ -122,7 +135,6 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## Roadmap
 
-- Add a reentrancy-guard variant using transient storage (EIP-1153) and compare gas
 - Add a cross-function reentrancy example
 - Add separate, clearly labeled examples for access-control and signature-replay mistakes
 - Explore oracle freshness and manipulation risks in isolated examples

@@ -2,3 +2,5 @@
 src = "src"
 test = "test"
 solc_version = "0.8.24"
+# Cancun enables transient storage (EIP-1153), used by GuardedWithdraw.
+evm_version = "cancun"
