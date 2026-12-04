@@ -4,7 +4,7 @@ A small Foundry-based learning repository demonstrating a classic Solidity withd
 
 [![test](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml/badge.svg)](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml)
 
-The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, a read-only reentrancy example in `src/ReadOnlyReentrancy.sol`, a signature replay example in `src/SignatureReplay.sol`, local attacker contracts with unit and fuzz tests in `test/`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
+The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, a read-only reentrancy example in `src/ReadOnlyReentrancy.sol`, a signature replay example in `src/SignatureReplay.sol`, an access-control example in `src/AccessControl.sol`, local attacker contracts with unit and fuzz tests in `test/`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
 
 > **Local education only.** Do not deploy these examples or send real funds to them. This repository is not an audit, security tool, or production-ready vault.
 
@@ -99,6 +99,18 @@ This is the pattern behind real exploits that read Curve pool prices during an E
 
 In production, OpenZeppelin's `ECDSA` and `EIP712` libraries handle the malleability and domain details.
 
+## Access control
+
+`src/AccessControl.sol` has a treasury holding ETH that only its owner should be able to sweep.
+
+- **`TreasuryVulnerable`** has two separate mistakes:
+  - **Re-callable initializer.** `initialize(owner)` sets the owner but never records that it has run. Anyone can call it again, make themselves owner, and sweep the treasury. An unprotected initializer is what let attackers take over the Parity multisig wallet library in 2017.
+  - **`tx.origin` authorization.** `sweep()` checks `tx.origin == owner`. `tx.origin` is the account that started the transaction, not the contract or account that called `sweep()`. If the owner is tricked into calling a malicious contract (here, a fake airdrop claim), that contract can call `sweep()` and the check still passes.
+- **`TreasurySafer`** fixes both and adds one more safeguard:
+  - The owner is set in the **constructor**, so nobody else ever gets a chance to claim it. Proxy contracts can't use constructors, so they need an initializer that can run only once, such as OpenZeppelin's `Initializable`.
+  - `onlyOwner` checks **`msg.sender`**, the direct caller, so a phishing contract is rejected.
+  - **Two-step ownership transfer:** the owner nominates a new owner, who must then call `acceptOwnership()`. A mistyped address can't take over or lock the treasury, because that address will never accept.
+
 ## Requirements
 
 - [Foundry](https://book.getfoundry.sh/) (Forge)
@@ -161,6 +173,14 @@ forge test -vv
 | `testSaferRejectsExpiredVoucher` | A voucher used after its deadline fails with `Expired()` |
 | `testSaferRejectsMalleableSignature` | The high-s twin of a valid signature recovers the signer but is still rejected |
 | `testSaferRejectsTamperedAmount` | Changing the amount in a valid voucher makes it fail |
+| `testAnyoneCanReinitializeAndTakeOver` | An attacker calls `initialize()` again, becomes owner and sweeps the 10 ETH treasury |
+| `testTxOriginLetsPhishingContractSweep` | The owner calls a fake airdrop contract, which sweeps the treasury because `tx.origin` is still the owner |
+| `testSaferBlocksPhishingContract` | With a `msg.sender` check, the same phishing call fails and the treasury keeps its ETH |
+| `testSaferRejectsNonOwnerSweep` | A non-owner calling `sweep()` gets `NotOwner()` |
+| `testSaferOwnerCanSweep` | The owner can sweep the treasury |
+| `testTwoStepOwnershipTransfer` | Ownership changes only once the nominee accepts, and the old owner loses access |
+| `testOnlyPendingOwnerCanAccept` | Anyone other than the nominee gets `NotPendingOwner()` when accepting |
+| `testNonOwnerCannotNominate` | A non-owner can't start an ownership transfer |
 | `testFuzzDepositThenWithdrawRoundTrips` | Fuzz test: for any amount, the user gets back exactly what they deposited |
 | `invariant_balanceEqualsTotalCredit` | Invariant test: across random deposits and withdrawals from three users, the contract's balance always equals the total it owes |
 | `invariant_creditsSumToTotal` | Invariant test: the per-user credits always add up to the tracked total |
@@ -178,11 +198,11 @@ Every push and pull request runs `forge fmt --check`, `forge build` and `forge t
 The examples are deliberately minimal:
 
 - They account only for ETH deposits and withdrawals.
-- They do not include ownership, access control, pausing, or emergency recovery.
+- Apart from the access-control example, they do not include ownership, pausing, or emergency recovery.
 - `SaferWithdraw` uses CEI but does not include a dedicated reentrancy-guard modifier.
 - The fuzz and invariant tests cover this one withdrawal contract. They are not formal verification, and the invariant assumes no ETH is forced in through `selfdestruct` or block rewards.
 - The repository includes one [Slither](docs/slither.md) run with each finding reviewed, but no independent security review.
-- Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, and denial of service are future learning topics, not implemented examples.
+- Other topics such as oracle manipulation, accounting assumptions, and denial of service are future learning topics, not implemented examples.
 
 ## Responsible use
 
@@ -190,7 +210,6 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## Roadmap
 
-- Add a separate, clearly labeled example for access-control mistakes
 - Explore oracle freshness and manipulation risks in isolated examples
 
 ## License
