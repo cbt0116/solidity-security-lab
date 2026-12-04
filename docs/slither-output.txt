@@ -1,0 +1,72 @@
+INFO:Detectors:
+Detector: reentrancy-eth
+Reentrancy in CrossFunctionVulnerable.withdraw() (src/CrossFunctionReentrancy.sol#55-61):
+	External calls:
+	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#57)
+	State variables written after the call(s):
+	- credit[msg.sender] = 0 (src/CrossFunctionReentrancy.sol#59)
+	CrossFunctionVulnerable.credit (src/CrossFunctionReentrancy.sol#23) can be used in cross function reentrancies:
+	- CrossFunctionVulnerable.credit (src/CrossFunctionReentrancy.sol#23)
+	- CrossFunctionVulnerable.deposit() (src/CrossFunctionReentrancy.sol#41-44)
+	- CrossFunctionVulnerable.transfer(address,uint256) (src/CrossFunctionReentrancy.sol#48-53)
+Reentrancy in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
+	External calls:
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#25)
+	State variables written after the call(s):
+	- credit[msg.sender] = 0 (src/UnsafeExamples.sol#27)
+	UnsafeWithdraw.credit (src/UnsafeExamples.sol#16) can be used in cross function reentrancies:
+	- UnsafeWithdraw.credit (src/UnsafeExamples.sol#16)
+	- UnsafeWithdraw.deposit() (src/UnsafeExamples.sol#18-21)
+	- UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29)
+Reentrancy in UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.sol#52-58):
+	External calls:
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#54)
+	State variables written after the call(s):
+	- credit[msg.sender] -= amount (src/UnsafeExamples.sol#56)
+	UnsafeWithdrawCheckedSubtraction.credit (src/UnsafeExamples.sol#45) can be used in cross function reentrancies:
+	- UnsafeWithdrawCheckedSubtraction.credit (src/UnsafeExamples.sol#45)
+	- UnsafeWithdrawCheckedSubtraction.deposit() (src/UnsafeExamples.sol#47-50)
+	- UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.sol#52-58)
+Reentrancy in GuardedWithdraw.withdraw() (src/UnsafeExamples.sol#104-110):
+	External calls:
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#106)
+	State variables written after the call(s):
+	- credit[msg.sender] = 0 (src/UnsafeExamples.sol#108)
+	GuardedWithdraw.credit (src/UnsafeExamples.sol#79) can be used in cross function reentrancies:
+	- GuardedWithdraw.credit (src/UnsafeExamples.sol#79)
+	- GuardedWithdraw.deposit() (src/UnsafeExamples.sol#99-102)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#reentrancy-vulnerabilities-1
+INFO:Detectors:
+Detector: erc20-interface
+CrossFunctionVulnerable (src/CrossFunctionReentrancy.sol#12-62) has incorrect ERC20 function interface:CrossFunctionVulnerable.transfer(address,uint256) (src/CrossFunctionReentrancy.sol#48-53)
+CrossFunctionSafer (src/CrossFunctionReentrancy.sol#70-106) has incorrect ERC20 function interface:CrossFunctionSafer.transfer(address,uint256) (src/CrossFunctionReentrancy.sol#86-91)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#incorrect-erc20-interface
+INFO:Detectors:
+Detector: reentrancy-events
+Reentrancy in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
+	External calls:
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#25)
+	Event emitted after the call(s):
+	- Withdrawn(msg.sender,amount) (src/UnsafeExamples.sol#28)
+Reentrancy in UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.sol#52-58):
+	External calls:
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#54)
+	Event emitted after the call(s):
+	- Withdrawn(msg.sender,amount) (src/UnsafeExamples.sol#57)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#reentrancy-vulnerabilities-4
+INFO:Detectors:
+Detector: low-level-calls
+Low level call in CrossFunctionVulnerable.withdraw() (src/CrossFunctionReentrancy.sol#55-61):
+	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#57)
+Low level call in CrossFunctionSafer.withdraw() (src/CrossFunctionReentrancy.sol#93-105):
+	- (ok,None) = msg.sender.call{value: amount}() (src/CrossFunctionReentrancy.sol#103)
+Low level call in UnsafeWithdraw.withdraw() (src/UnsafeExamples.sol#23-29):
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#25)
+Low level call in UnsafeWithdrawCheckedSubtraction.withdraw() (src/UnsafeExamples.sol#52-58):
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#54)
+Low level call in GuardedWithdraw.withdraw() (src/UnsafeExamples.sol#104-110):
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#106)
+Low level call in SaferWithdraw.withdraw() (src/UnsafeExamples.sol#133-145):
+	- (ok,None) = msg.sender.call{value: amount}() (src/UnsafeExamples.sol#143)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#low-level-calls
+INFO:Slither:. analyzed (6 contracts with 102 detectors), 14 result(s) found

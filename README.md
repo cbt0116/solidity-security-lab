@@ -130,6 +130,10 @@ The tests use Foundry cheatcodes such as `vm.deal` and `vm.prank` to fund and im
 
 Every push and pull request runs `forge fmt --check`, `forge build` and `forge test` on GitHub Actions.
 
+## Static analysis
+
+[docs/slither.md](docs/slither.md) records a Slither 0.11.6 run over `src/` and reviews all 14 findings. Slither flags every intentionally vulnerable contract and raises no reentrancy finding for `SaferWithdraw` or `CrossFunctionSafer`. It also reports a false positive on `GuardedWithdraw`, because it doesn't recognize a hand-written transient-storage lock.
+
 ## Scope and limitations
 
 The examples are deliberately minimal:
@@ -139,7 +143,7 @@ The examples are deliberately minimal:
 - `SaferWithdraw` uses CEI but does not include a dedicated reentrancy-guard modifier.
 - The fuzz and invariant tests cover this one withdrawal contract. They are not formal verification, and the invariant assumes no ETH is forced in through `selfdestruct` or block rewards.
 - Read-only reentrancy (a view function returning stale values to another protocol during a call) is not demonstrated.
-- The repository does not include a static-analysis report or independent security review.
+- The repository includes one [Slither](docs/slither.md) run with each finding reviewed, but no independent security review.
 - Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, signature replay, and denial of service are future learning topics, not implemented examples.
 
 ## Responsible use
@@ -151,7 +155,6 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 - Add a read-only reentrancy example
 - Add separate, clearly labeled examples for access-control and signature-replay mistakes
 - Explore oracle freshness and manipulation risks in isolated examples
-- Add static-analysis output and document tool versions and findings
 
 ## License
 

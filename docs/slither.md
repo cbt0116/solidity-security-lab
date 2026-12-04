@@ -1,0 +1,66 @@
+# Slither static analysis
+
+[Slither](https://github.com/crytic/slither) is a static analyzer for Solidity. This page records one run over `src/` and reviews every finding. The raw output is in [`slither-output.txt`](slither-output.txt).
+
+## How it was run
+
+| Item | Version |
+|---|---|
+| Slither | 0.11.6 |
+| Solidity | 0.8.24 (`evm_version = "cancun"`) |
+| Forge | 1.10.1 |
+
+```bash
+slither . --filter-paths "lib/|test/" --exclude-dependencies
+```
+
+`--filter-paths` leaves out forge-std and the test contracts, so only `src/` is analyzed. Slither ran 102 detectors on 6 contracts and reported 14 results.
+
+## Summary
+
+| Detector | Severity | Results | Verdict |
+|---|---|---|---|
+| `reentrancy-eth` | High | 4 | 3 intended, 1 false positive |
+| `erc20-interface` | Medium | 2 | False positive |
+| `reentrancy-events` | Low | 2 | Intended |
+| `low-level-calls` | Informational | 6 | Accepted |
+
+**Not reported:** Slither raised no reentrancy finding for `SaferWithdraw` or `CrossFunctionSafer`. Both clear the credit before the external call, and the analyzer agrees with the tests that they are not vulnerable.
+
+## Findings
+
+### `reentrancy-eth`: ETH sent before state is updated (High, 4 results)
+
+| Contract | Verdict |
+|---|---|
+| `UnsafeWithdraw.withdraw()` | **Intended.** This is the vulnerability the repo demonstrates. `testUnsafeWithdrawCanBeDrainedByReentrancy` exploits it. |
+| `UnsafeWithdrawCheckedSubtraction.withdraw()` | **Intended.** The ordering bug is still there; checked arithmetic only stops this particular attack by accident. Slither is right to flag it. |
+| `CrossFunctionVulnerable.withdraw()` | **Intended.** Slither names `transfer(address,uint256)` as a function that can be used in a cross-function reentrancy, which is exactly the attack in `testLockOnWithdrawOnlyStillAllowsDoubleSpend`. The lock on `withdraw()` doesn't hide it. |
+| `GuardedWithdraw.withdraw()` | **False positive.** The function is protected by a `nonReentrant` lock in transient storage, and `testGuardBlocksReentrancyDespiteLateUpdate` shows the drain fails. Slither doesn't recognize a hand-written `tload`/`tstore` lock, so it judges the function by its call order alone. In a real codebase you'd either fix the ordering (which removes the finding and is better anyway) or suppress it with a `// slither-disable-next-line reentrancy-eth` comment that explains why. |
+
+### `erc20-interface`: incorrect ERC-20 interface (Medium, 2 results)
+
+**False positive.** Both cross-function contracts have `transfer(address,uint256)` with no return value. Slither assumes any function with that signature is meant to be the ERC-20 `transfer`, which must return `bool`. These contracts are not tokens; `transfer` moves internal credit.
+
+The finding still points at a real risk: a wallet or integration that sees `transfer(address,uint256)` may treat the contract as a token. Renaming the function to `transferCredit` would remove the ambiguity. The name was kept here so the example matches the textbook form of the attack.
+
+### `reentrancy-events`: event emitted after the external call (Low, 2 results)
+
+**Intended.** `UnsafeWithdraw` and `UnsafeWithdrawCheckedSubtraction` emit `Withdrawn` after paying out. When the call is re-entered, the nested `Withdrawn` events are emitted before the outer ones, so off-chain tools see them in a misleading order. Both contracts are vulnerable on purpose. The safer contracts emit before the call.
+
+`GuardedWithdraw` also emits after the call but this detector didn't flag it. The lock means the event can't be reordered in practice, but this run doesn't show why Slither skipped it, so don't rely on the detector to catch every case.
+
+### `low-level-calls`: use of `call` (Informational, 6 results)
+
+**Accepted.** Every contract sends ETH with `msg.sender.call{value: amount}("")`. This is the recommended way to send ETH: `transfer` and `send` forward only 2,300 gas, which breaks for smart-contract wallets and can break again if gas costs change, as they did in EIP-1884. Each call's return value is checked, and a failure reverts with `SendFailed()`.
+
+## Reproducing
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install slither-analyzer==0.11.6
+slither . --filter-paths "lib/|test/" --exclude-dependencies
+```
+
+Slither exits with a non-zero code when it reports findings, so it isn't part of the CI workflow: the vulnerable examples would always fail it.
