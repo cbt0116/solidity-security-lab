@@ -4,7 +4,7 @@ A small Foundry-based learning repository demonstrating a classic Solidity withd
 
 [![test](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml/badge.svg)](https://github.com/cbt0116/solidity-security-lab/actions/workflows/test.yml)
 
-The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, local attacker contracts with unit and fuzz tests in `test/Reentrancy.t.sol` and `test/CrossFunctionReentrancy.t.sol`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
+The repository contains four withdrawal contracts in `src/UnsafeExamples.sol`, a cross-function reentrancy example in `src/CrossFunctionReentrancy.sol`, a read-only reentrancy example in `src/ReadOnlyReentrancy.sol`, local attacker contracts with unit and fuzz tests in `test/`, and invariant tests in `test/SaferWithdraw.invariant.t.sol`.
 
 > **Local education only.** Do not deploy these examples or send real funds to them. This repository is not an audit, security tool, or production-ready vault.
 
@@ -73,6 +73,20 @@ The second version is **still buggy**. It's protected by an accident of arithmet
 
 The lesson: a lock protects the functions it's on. Correct ordering protects the state itself, from any function.
 
+## Read-only reentrancy
+
+`src/ReadOnlyReentrancy.sol` shows an attack where nothing in the vulnerable contract is ever written to wrongly. Instead, *another* protocol reads a wrong value from it.
+
+- **`ReadOnlyVulnerableVault`** issues shares for ETH, priced by `pricePerShare() = balance / totalShares`. `withdraw()` has a `nonReentrant` lock and burns the caller's own shares before paying out, so the vault itself can't be drained. But it reduces `totalShares` only *after* the payout. While the ETH is being sent, the balance has dropped and `totalShares` hasn't, so the price reads too low.
+- **`ShareExchange`** is a separate protocol that sells its vault shares at `pricePerShare()`. It has no bug of its own.
+- **The attack:** the exchange holds 10 ETH of shares, and the attacker deposits 10 ETH. The attacker withdraws everything, and during the payout the price reads 0.5 instead of 1. The attacker buys all the exchange's shares for 5 ETH, then redeems them for 10 ETH once the vault is back to normal. The attacker ends with 15 ETH, and the exchange has lost 5 ETH.
+- **Why the lock doesn't help:** `pricePerShare()` is a view function. It can't change state, so it isn't locked, and other protocols are exactly the ones calling it.
+- **`ReadOnlySaferVault`** finishes all accounting before paying out, so the price is correct at every moment and the attacker gains nothing. Another fix is to make the view revert while the lock is held, so readers can't get a mid-update value.
+
+This is the pattern behind real exploits that read Curve pool prices during an ETH payout.
+
+## Requirements
+
 ## Requirements
 
 - [Foundry](https://book.getfoundry.sh/) (Forge)
@@ -122,6 +136,11 @@ forge test -vv
 | `testChecksEffectsInteractionsBlocksCrossFunctionReentrancy` | With correct ordering, the same attack's `transfer()` fails and the victim keeps all 5 ETH |
 | `testSaferTransferMovesCredit` | A normal `transfer()` moves credit between accounts |
 | `testSaferTransferRejectsInsufficientCredit` | Transferring more than you have fails with `InsufficientCredit()` |
+| `testStalePriceLetsAttackerBuyHalfPrice` | During the payout the vault reports half the true price; the attacker turns 10 ETH into 15 ETH at the exchange's expense |
+| `testConsistentStateKeepsPriceCorrect` | With all accounting done before the payout, the price stays correct and the attacker makes no profit |
+| `testSaferVaultRoundTrip` | A normal deposit and withdrawal through the share vault |
+| `testSaferVaultRejectsOverWithdraw` | Withdrawing more shares than you own fails with `InsufficientShares()` |
+| `testExchangeRejectsWrongPayment` | The exchange refuses a payment that doesn't match the share price |
 | `testFuzzDepositThenWithdrawRoundTrips` | Fuzz test: for any amount, the user gets back exactly what they deposited |
 | `invariant_balanceEqualsTotalCredit` | Invariant test: across random deposits and withdrawals from three users, the contract's balance always equals the total it owes |
 | `invariant_creditsSumToTotal` | Invariant test: the per-user credits always add up to the tracked total |
@@ -142,7 +161,6 @@ The examples are deliberately minimal:
 - They do not include ownership, access control, pausing, or emergency recovery.
 - `SaferWithdraw` uses CEI but does not include a dedicated reentrancy-guard modifier.
 - The fuzz and invariant tests cover this one withdrawal contract. They are not formal verification, and the invariant assumes no ETH is forced in through `selfdestruct` or block rewards.
-- Read-only reentrancy (a view function returning stale values to another protocol during a call) is not demonstrated.
 - The repository includes one [Slither](docs/slither.md) run with each finding reviewed, but no independent security review.
 - Other topics such as access-control mistakes, oracle manipulation, accounting assumptions, signature replay, and denial of service are future learning topics, not implemented examples.
 
@@ -152,7 +170,6 @@ The vulnerable contract is intentionally unsafe and must remain confined to loca
 
 ## Roadmap
 
-- Add a read-only reentrancy example
 - Add separate, clearly labeled examples for access-control and signature-replay mistakes
 - Explore oracle freshness and manipulation risks in isolated examples
 
